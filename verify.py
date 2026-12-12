@@ -1,12 +1,12 @@
-"""Exact verification of a nine-point metric with nonmonotone magnitude.
+"""Exact verification for Nine Points with Nonmonotone Magnitude.
 
-Run with Python 3.10 or later. Only the standard library is required.
+Run python verify.py with Python 3.10 or later. No dependencies are needed.
 Polynomial coefficients are stored in increasing order of degree.
 """
 
 from fractions import Fraction as F
 from itertools import combinations
-from math import comb
+from math import comb, log1p
 
 
 def distance(i, j):
@@ -114,6 +114,16 @@ def at_one(poly):
             for k in range(len(poly))]
 
 
+def magnitude_terms(x):
+    """Four increasing terms giving M = base - loss + numerator/denominator."""
+    q = 1 / (1 + x)
+    v = (1 - q**2)**3
+    delta = (1 - q**4)**3
+    base = 8 / (1 + q**2)**3
+    loss = ((1 - q**2) / (1 + q**2))**3
+    return base, loss, (x + v)**2, delta + (1 / q - q)**2 / 2
+
+
 def verify_full(value):
     B, N, V, W = polynomials(IDS)
     b, n = at_one(B), at_one(N)
@@ -123,20 +133,36 @@ def verify_full(value):
     assert F(n[k + 1] * b[k] - n[k] * b[k + 1], b[k] ** 2) == F(-25, 2)
     assert evaluate(V, Q) / evaluate(B, Q) ** 2 == value
     assert evaluate(V, F(97, 100)) > 0
-    # One sign change in W. The bracket above gives existence of a root.
+    # W(x)/x^25 has the form -a/x - b + sum(c_k x^k), with a,b,c_k > 0.
+    # It increases strictly from -infinity to +infinity on x > 0.
     assert len(W) == 103 and not any(W[:24]) and not any(W[101:])
     assert W[24:26] == [-219902325555200, -2968681394995200]
     assert min(W[26:101]) > 0
 
+    # Enclose the minimum in the plot. Here x = exp(t) - 1.
+    left, right = F(2923498, 10**8), F(2923499, 10**8)
+    assert evaluate(W, left) < 0 < evaluate(W, right)
+    # As x increases, q decreases. All four positive terms above increase.
+    # Bound the minimum value by combining the appropriate endpoints.
+    p1, s1, n1, d1 = magnitude_terms(left)
+    p2, s2, n2, d2 = magnitude_terms(right)
+    lower, upper = p1 - s2 + n1 / d2, p2 - s1 + n2 / d1
+    assert F(13819785, 10**7) < lower < upper < F(13819795, 10**7)
+    return left, right
+
 
 def verify_subsets():
-    count = 0
+    counts = []
     for size in range(2, 9):
+        count = 0
         for subset in combinations(IDS, size):
             _, _, _, W = polynomials(subset)
             assert min(W) >= 0 and max(W) > 0, subset
             count += 1
-    assert count == 501
+        assert count == comb(9, size)
+        counts.append(count)
+    assert sum(counts) == 501
+    return counts
 
 
 def main():
@@ -149,13 +175,17 @@ def main():
     # subtracts eta ||c||^2 from the quadratic form on zero-sum vectors.
     A, C = derivative_terms(F(199999, 200000))
     assert F(-48030, 100000) < A < F(-48029, 100000) and -1556 < C < -1555
-    verify_full(value)
-    verify_subsets()
+    left, right = verify_full(value)
+    counts = verify_subsets()
     print("PASS: negative type and 252 triangle inequalities")
     print("M(0+) = 3/2, M'(0+) = -25/2")
     print("-1.54641 < M'(log(50/49)) < -1.54640")
-    print("Unique critical scale in (log(50/49), log(100/97))")
+    print("Unique minimum at t* with", left, "< exp(t*) - 1 <", right)
+    # Only the human-readable approximation uses floating-point arithmetic.
+    print(f"t* is approximately {log1p((left + right) / 2):.6f}")
+    print("1.3819785 < M(t*) < 1.3819795")
     print("Strict negative type perturbation: A < 0 and C < 0")
+    print("Counts for subset sizes 2 through 8:", *counts)
     print("501 proper subsets of sizes 2 through 8 have positive derivative")
 
 
